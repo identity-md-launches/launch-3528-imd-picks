@@ -1,0 +1,18 @@
+{
+  "kind": "evm_contracts",
+  "contracts": [
+    {
+      "contract": "ImdPicksEscrow",
+      "constructorArgs": [
+        "0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69"
+      ]
+    },
+    {
+      "contract": "ImdPicksRefundReserve",
+      "constructorArgs": [
+        "$contract:ImdPicksEscrow"
+      ]
+    }
+  ],
+  "notes": "IMD PICKS V10 on Ethereum Mainnet (chain id 1): the two existing application contracts, no new token, no pool. 1) ImdPicksEscrow(address verifier): the only constructor argument is the brief's immutable verifier 0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69, stored in the immutable VERIFIER. It can only call verifyDelivery (attest, after which the permissionless settle pays the fixed recipients) and rejectDelivery (refund to the payer); it holds no funds and cannot be rotated. Everything else is a compile-time constant of the accepted source: IMD token 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7, IdentityMD Intake 0xa43e6F75ee006411F79Ac1C84120606C2330DE82, pinned Swarm treasury 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc (pay reverts and charges nothing unless Intake.payTo() equals it), developer wallets 0x83027AD9d0D5374335086c539dADD1db983441B0 and 0xA02c46e76283677Ca4cB7cf152474477C0f40A88, burn by transfer to 0x000000000000000000000000000000000000dEaD (IMD has no burn function and refuses the zero address). Prices and split: 1-4 events 1 IMD = Swarm 0.5, burn 0.25, each developer 0.125; 5-9 events 1.5 IMD = Swarm 0.5, burn 0.5, each developer 0.25; 10-14 events 2 IMD = Swarm 0.5, burn 0.75, each developer 0.375. 2) ImdPicksRefundReserve(address escrow): $contract:ImdPicksEscrow, stored in the immutable ESCROW. The constructor only stores the address; checkEscrow() reads the escrow's token, engine version, Swarm share and tier prices back on every fund and topUp. Neither contract has an owner, admin, pause, upgrade, proxy, withdraw, sweep or setter, so no argument is $owner and the factory (msg.sender in both constructors) receives no role. Build: root foundry.toml, solc 0.8.28, evm cancun, optimizer 200 runs, bytecode_hash none. This manifest deploys nothing by itself: it does not fund the refund reserve and does not activate customer payments (PAID_RESEARCH_OPEN stays false in the site configuration). Open decision recorded in docs/LAUNCH.md section 8 (audit finding 6809aab2, medium): the declared event count is not tied to the job body on chain; the verifier's indexer rejects a mismatch and the payer is refunded the escrowed remainder."
+}

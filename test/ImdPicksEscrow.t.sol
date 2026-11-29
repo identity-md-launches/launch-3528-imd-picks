@@ -520,13 +520,14 @@ contract ImdPicksEscrowTest is Fixture {
     function test_V8_badDeadline_reverts_noCharge() public {
         vm.startPrank(ALICE);
         imd.approve(address(esc), 1e18);
-        uint40 short_ = uint40(block.timestamp + 10 minutes - 1);
+        // Launch audit fix (finding 01d76ce7): the floor for 1-3 events is 15 minutes, no longer the flat 10.
+        uint40 short_ = uint40(block.timestamp + 15 minutes - 1);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(short_)));
         esc.pay("d", 1, short_, _p(1), BODY);
         uint40 long_ = uint40(block.timestamp + 3 days + 1);
         vm.expectRevert(abi.encodeWithSelector(ImdPicksEscrow.BadDeadline.selector, uint256(long_)));
         esc.pay("d", 1, long_, _p(1), BODY);
-        esc.pay("d", 1, uint40(block.timestamp + 10 minutes), _p(1), BODY); // inclusive bounds
+        esc.pay("d", 1, uint40(block.timestamp + 15 minutes), _p(1), BODY); // inclusive bounds
         vm.stopPrank();
         assertEq(imd.balanceOf(ALICE), 99e18, "charged exactly once");
     }
@@ -565,7 +566,9 @@ contract ImdPicksEscrowTest is Fixture {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "x");
         intake.setCallbackGas(100_000);
         bytes memory uri = new bytes(2048);
-        for (uint256 i; i < uri.length; i++) uri[i] = "a";
+        for (uint256 i; i < uri.length; i++) {
+            uri[i] = "a";
+        }
         vm.prank(WRITER);
         intake.complete(requestId, 0, keccak256("r"), string(uri), abi.encode(requestId, keccak256("r"), string(uri)));
         assertTrue(intake.lastDelivered(), "delivered under a 100k stipend with a 2 KB uri");
@@ -604,7 +607,7 @@ contract ImdPicksEscrowTest is Fixture {
         vm.stopPrank();
     }
 
-    function test_V81_unverifiedDelivery_refundableAfterWindow_reserveEligible() public {
+    function test_V81_unverifiedDelivery_refundableAfterWindow() public {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "gate3");
         _deliverUnverified(requestId);
         uint256 b = imd.balanceOf(ALICE);
@@ -750,7 +753,11 @@ contract ImdPicksEscrowTest is Fixture {
         assertEq(imd.balanceOf(BURN), 75e16, "burn 0.75");
         assertEq(imd.balanceOf(W1), 375e15, "w1 0.375");
         assertEq(imd.balanceOf(W2), 375e15, "w2 0.375");
-        assertEq(esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalSwarmFunded(), esc.totalPaid(), "books");
+        assertEq(
+            esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalSwarmFunded(),
+            esc.totalPaid(),
+            "books"
+        );
     }
 
     function test_V9_boundaries_1_4_5_9_10_14_charge() public {
@@ -821,9 +828,14 @@ contract ImdPicksEscrowTest is Fixture {
         n = uint8(bound(n, 1, 14));
         (bytes32 orderId, bytes32 requestId) = _payN(ALICE, "rf", n);
         uint256 mode = how % 3;
-        if (mode == 0) _fail(requestId, 2);
-        else if (mode == 1) vm.warp(block.timestamp + 1 hours + 1); // no report by deliverBy
-        else { _deliverUnverified(requestId); vm.warp(block.timestamp + esc.VERIFY_WINDOW() + 1); }
+        if (mode == 0) {
+            _fail(requestId, 2);
+        } else if (mode == 1) {
+            vm.warp(block.timestamp + 1 hours + 1); // no report by deliverBy
+        } else {
+            _deliverUnverified(requestId);
+            vm.warp(block.timestamp + esc.VERIFY_WINDOW() + 1);
+        }
         vm.prank(BOB);
         esc.refund(orderId);
         assertEq(imd.balanceOf(ALICE), 100e18 - 5e17, "refund == price - 0.5");
@@ -845,7 +857,9 @@ contract ImdPicksEscrowTest is Fixture {
             assertEq(imd.balanceOf(BURN), (p - 5e17) / 2, "burn");
             assertEq(imd.balanceOf(W1), (p - 5e17) / 4, "w1");
             assertEq(imd.balanceOf(W1), imd.balanceOf(W2), "equal developer rewards");
-            assertEq(imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2) + imd.balanceOf(TREASURY), p, "conserved");
+            assertEq(
+                imd.balanceOf(BURN) + imd.balanceOf(W1) + imd.balanceOf(W2) + imd.balanceOf(TREASURY), p, "conserved"
+            );
         } else {
             _fail(requestId, 2);
             esc.refund(orderId);

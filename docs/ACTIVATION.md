@@ -1,5 +1,12 @@
 # IMD PICKS V10.1: production activation guide
 
+> **Launch adaptation.** The contracts are now launched through IdentityMD's project factory: see `docs/LAUNCH.md`
+> and `ADAPTATION.md`, which take precedence over this guide where they differ. The sources live at the repository
+> root only (`src/`, `test/`, `script/`); `contracts/deploy.sh` and `contracts/test.sh` build from the root with
+> `bytecode_hash = "none"`. The verifier is fixed to `0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69`
+> (`VERIFIER_ADDRESS`, when set, must equal it) and both contracts are always deployed, so `DEPLOY_REFUND_RESERVE`
+> is no longer read. The shortest delivery window is 15 / 25 / 40 minutes for 1-3 / 4-7 / 8-14 events.
+
 Payment stays **paused** until every step below is done and signed off. This repository deployed nothing and
 sent no transaction. The guide is for the requester's separately authorized deployment. It supersedes the
 deployment sections of `docs/OPERATIONS.md` and `docs/PAYMENT_ENGINE.md` where they differ. Those files

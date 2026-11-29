@@ -78,6 +78,19 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "LARGE_WINDOW_MIN_EVENTS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "MAX_BODY_BYTES",
   "inputs": [],
   "outputs": [
@@ -117,7 +130,59 @@ export const escrowAbi = [
  },
  {
   "type": "function",
+  "name": "MEDIUM_WINDOW_MIN_EVENTS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
   "name": "MIN_DELIVERY_WINDOW",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MIN_DELIVERY_WINDOW_LARGE",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MIN_DELIVERY_WINDOW_MEDIUM",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MIN_DELIVERY_WINDOW_SMALL",
   "inputs": [],
   "outputs": [
    {
@@ -423,6 +488,25 @@ export const escrowAbi = [
    }
   ],
   "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "minDeliveryWindowFor",
+  "inputs": [
+   {
+    "name": "events",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "pure"
  },
  {
   "type": "function",

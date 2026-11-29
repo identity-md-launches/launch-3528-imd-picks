@@ -35,7 +35,11 @@ contract ImdPicksRefundReserveTest is Fixture {
         _deliver(requestId);
         esc.refund(orderId);
         vm.warp(block.timestamp + 2 days);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport
+            )
+        );
         rr.topUp(orderId);
     }
 
@@ -43,11 +47,19 @@ contract ImdPicksRefundReserveTest is Fixture {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "slow");
         vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
         esc.refund(orderId);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.GracePending));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.GracePending
+            )
+        );
         rr.topUp(orderId);
         _deliver(requestId);
         vm.warp(block.timestamp + 1 days);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.LateReport
+            )
+        );
         rr.topUp(orderId);
         assertEq(rr.available(), 2e18, "reserve protected");
     }
@@ -59,15 +71,34 @@ contract ImdPicksRefundReserveTest is Fixture {
         _deliver(requestId);
         esc.refund(orderId);
         vm.warp(block.timestamp + 1 days);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.IntakeCompleted));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.IntakeCompleted
+            )
+        );
         rr.topUp(orderId);
     }
 
-    function test_constructor_refusesNonEscrow() public {
+    /// Launch adaptation: the factory runs constructors with no other contract in reach, so the reserve's check of
+    /// its escrow moved from the constructor to first use (`checkEscrow`, run by every `fund` and `topUp`).
+    function test_nonEscrow_refusedOnFirstUse() public {
         vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
-        new ImdPicksRefundReserve(address(0xBEEF));
+        new ImdPicksRefundReserve(address(0));
+        ImdPicksRefundReserve noCode = new ImdPicksRefundReserve(address(0xBEEF));
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        noCode.checkEscrow();
+        ImdPicksRefundReserve wrong = new ImdPicksRefundReserve(address(imd)); // has code, but is not the escrow
         vm.expectRevert();
-        new ImdPicksRefundReserve(address(imd)); // has code, but is not the escrow
+        wrong.checkEscrow();
+        vm.startPrank(SPONSOR);
+        imd.approve(address(noCode), 1e18);
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        noCode.fund(1e18);
+        imd.approve(address(wrong), 1e18);
+        vm.expectRevert();
+        wrong.fund(1e18);
+        vm.stopPrank();
+        assertEq(imd.balanceOf(SPONSOR), 8e18, "nothing pulled by a reserve without its escrow");
     }
 
     function test_failedOrder_fullRefund_exactlyOneImd() public {
@@ -90,7 +121,9 @@ contract ImdPicksRefundReserveTest is Fixture {
 
     function test_refusedOrder_notToppedUp() public {
         bytes32 orderId = _refunded(ALICE, "r", 1);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.Refused));
+        vm.expectRevert(
+            abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.Refused)
+        );
         rr.topUp(orderId);
         assertEq(imd.balanceOf(ALICE), 995e17, "escrowed remainder only");
     }
@@ -116,14 +149,20 @@ contract ImdPicksRefundReserveTest is Fixture {
     function test_onlyOnce() public {
         bytes32 orderId = _refunded(ALICE, "o", 2);
         rr.topUp(orderId);
-        vm.expectRevert(abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.AlreadyToppedUp));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.AlreadyToppedUp
+            )
+        );
         rr.topUp(orderId);
         assertEq(imd.balanceOf(ALICE), 100e18, "never more than 1 IMD back");
     }
 
     function test_notRefundedStates_notEligible() public {
         (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "s");
-        bytes memory notRefunded = abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.NotRefunded);
+        bytes memory notRefunded = abi.encodeWithSelector(
+            ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.NotRefunded
+        );
         vm.expectRevert(notRefunded);
         rr.topUp(orderId); // Submitted
         _fail(requestId, 2);
@@ -179,8 +218,14 @@ contract ImdPicksRefundReserveTest is Fixture {
     }
 
     function test_noAdminSurface() public {
-        bytes4[6] memory sels = [bytes4(keccak256("withdraw(uint256)")), bytes4(keccak256("owner()")), bytes4(keccak256("sweep(address)")),
-            bytes4(keccak256("withdraw()")), bytes4(keccak256("setEscrow(address)")), bytes4(keccak256("rescue(address,uint256)"))];
+        bytes4[6] memory sels = [
+            bytes4(keccak256("withdraw(uint256)")),
+            bytes4(keccak256("owner()")),
+            bytes4(keccak256("sweep(address)")),
+            bytes4(keccak256("withdraw()")),
+            bytes4(keccak256("setEscrow(address)")),
+            bytes4(keccak256("rescue(address,uint256)"))
+        ];
         for (uint256 i; i < sels.length; i++) {
             (bool ok,) = address(rr).call(abi.encodeWithSelector(sels[i], address(this), 1));
             assertTrue(!ok, "no admin or withdraw function");
@@ -193,7 +238,11 @@ contract ImdPicksRefundReserveTest is Fixture {
         for (uint256 i; i < n; i++) {
             uint8 s = uint8(uint256(keccak256(abi.encode(seed, i))) % 4); // 0 timeout, 1 refused, 2 failed, 3 delivered
             (bytes32 orderId, bytes32 requestId) = _pay(ALICE, bytes32(i + 1));
-            if (s == 3) { _deliver(requestId); esc.settle(orderId); continue; }
+            if (s == 3) {
+                _deliver(requestId);
+                esc.settle(orderId);
+                continue;
+            }
             if (s == 0) vm.warp(block.timestamp + 3 days + 1);
             else _fail(requestId, s);
             esc.refund(orderId);

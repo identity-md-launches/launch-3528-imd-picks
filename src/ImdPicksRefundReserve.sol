@@ -26,6 +26,11 @@ import {IIntake} from "./Interfaces.sol";
 ///   topped up: the customer holds the report, labelled late, and gets the escrowed remainder back. A refund for
 ///   "no report at all" is topped up only after TOPUP_GRACE, and only while the Intake still records the request as
 ///   not completed, so a report that is merely slow cannot also collect the full refund.
+/// - Launch audit fix (finding 98720c13): an order whose report the Swarm DID deliver on time (`resultHash` set), and
+///   which then refunded because the verifier rejected it or did not attest it within the escrow's window, is not
+///   topped up. The report's URI is public from the delivery, and the verifier rejects whenever the body the payer
+///   chose disagrees with the order, so a top-up there would let a payer take the report at no cost and move reserve
+///   IMD to the Swarm treasury for the price of gas. The customer still receives the escrowed remainder.
 /// - When the reserve holds less than the order's top-up, `topUp` reverts and the order stays eligible until the
 ///   reserve is funded again.
 contract ImdPicksRefundReserve {
@@ -52,7 +57,8 @@ contract ImdPicksRefundReserve {
         AlreadyToppedUp,
         LateReport, // V8: a report was delivered after the deadline; the customer holds it
         GracePending, // V8: no-report refund younger than TOPUP_GRACE
-        IntakeCompleted // V8: the Intake completed the request although the escrow saw no outcome
+        IntakeCompleted, // V8: the Intake completed the request although the escrow saw no outcome
+        ReportDelivered // the Swarm delivered a report on time; it was rejected or not attested (payer keeps the report)
     }
 
     event ReserveFunded(address indexed from, uint256 amount);
@@ -73,17 +79,25 @@ contract ImdPicksRefundReserve {
         _lock = 1;
     }
 
-    /// @param escrow The ImdPicksEscrow deployed in the same authorized deployment. Its constants are
-    /// read back here, and a contract with any other token or split is refused.
+    /// @param escrow The ImdPicksEscrow deployed in the same authorized deployment. The launch factory runs this
+    /// constructor without any other contract in reach, so it only stores the address; the escrow's constants are
+    /// read back by `checkEscrow` on every `fund` and `topUp`, and a contract with any other token or split is
+    /// refused there, before this reserve accepts or pays a single wei.
     constructor(address escrow) {
-        if (escrow.code.length == 0) revert NotEscrow();
-        ImdPicksEscrow e = ImdPicksEscrow(escrow);
+        if (escrow == address(0)) revert NotEscrow();
+        ESCROW = ImdPicksEscrow(escrow);
+    }
+
+    /// @notice Reverts unless `ESCROW` is a deployed ImdPicksEscrow with the IMD token, engine version, Swarm share
+    /// and tier prices this reserve was written for (the check the constructor made before the launch adaptation).
+    function checkEscrow() public view {
+        ImdPicksEscrow e = ESCROW;
+        if (address(e).code.length == 0) revert NotEscrow();
         if (
-            address(e.IMD()) != address(IMD) || e.ENGINE_VERSION() != 10 || e.SWARM_SHARE() != TOP_UP || e.priceFor(1) != 1e18
-                || e.priceFor(4) != 1e18 || e.priceFor(5) != 15e17 || e.priceFor(9) != 15e17 || e.priceFor(10) != 2e18
-                || e.priceFor(14) != 2e18
+            address(e.IMD()) != address(IMD) || e.ENGINE_VERSION() != 10 || e.SWARM_SHARE() != TOP_UP
+                || e.priceFor(1) != 1e18 || e.priceFor(4) != 1e18 || e.priceFor(5) != 15e17 || e.priceFor(9) != 15e17
+                || e.priceFor(10) != 2e18 || e.priceFor(14) != 2e18
         ) revert NotEscrow();
-        ESCROW = e;
     }
 
     /// @notice IMD this reserve can pay out now.
@@ -107,7 +121,9 @@ contract ImdPicksRefundReserve {
         if (toppedUp[orderId]) return (Ineligible.AlreadyToppedUp, o.payer);
         if (o.status != ImdPicksEscrow.Status.Refunded) return (Ineligible.NotRefunded, o.payer);
         if (o.failStatus == 1) return (Ineligible.Refused, o.payer);
-        if (o.failStatus >= 2) return (Ineligible.None, o.payer); // Swarm failure or unverifiable artifact
+        // A report delivered on time, then rejected or left unattested: the payer holds it (see the header).
+        if (o.resultHash != bytes32(0)) return (Ineligible.ReportDelivered, o.payer);
+        if (o.failStatus >= 2) return (Ineligible.None, o.payer); // Swarm failure or no artifact from the Intake
         if (o.lateResultHash != bytes32(0)) return (Ineligible.LateReport, o.payer);
         if (block.timestamp < uint256(o.finalizedAt) + TOPUP_GRACE) return (Ineligible.GracePending, o.payer);
         (,,, bool completed) = IIntake(address(ESCROW.INTAKE())).requests(o.requestId);
@@ -117,6 +133,7 @@ contract ImdPicksRefundReserve {
 
     /// @notice Adds `amount` IMD to the reserve (approve this contract first). Not withdrawable.
     function fund(uint256 amount) external nonReentrant {
+        checkEscrow();
         if (amount == 0) revert ZeroAmount();
         uint256 before = IMD.balanceOf(address(this));
         _call(abi.encodeCall(IERC20Min.transferFrom, (msg.sender, address(this), amount)));
@@ -129,6 +146,7 @@ contract ImdPicksRefundReserve {
     /// @notice Pays the payer of a failed or timed-out, refunded order the 0.5 IMD Swarm share. Anyone
     /// may call it (the indexer's keeper does); the IMD only ever goes to the order's payer.
     function topUp(bytes32 orderId) external nonReentrant {
+        checkEscrow();
         (Ineligible why, address payer) = eligibility(orderId);
         if (why != Ineligible.None) revert NotEligible(why);
         uint256 amount = topUpOf(orderId);
@@ -146,7 +164,8 @@ contract ImdPicksRefundReserve {
 
     function _call(bytes memory data) private {
         (bool ok, bytes memory ret) = address(IMD).call(data);
-        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || (ret.length == 0 && address(IMD).code.length == 0)) {
+        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || (ret.length == 0 && address(IMD).code.length == 0))
+        {
             revert TokenCallFailed();
         }
     }

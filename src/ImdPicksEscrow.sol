@@ -25,10 +25,12 @@ import {IERC20Min, IIntake} from "./Interfaces.sol";
 ///
 /// V8 (late-delivery and race fix): the outcome is decided by the block timestamp against one per-order deadline
 /// `deliverBy`, chosen by the client from the dynamic research deadline (the earliest event start minus a margin)
-/// and bounded here to [MIN_DELIVERY_WINDOW, MAX_DELIVERY_WINDOW] after payment. Before or at `deliverBy` only a
+/// and bounded here to [minDeliveryWindowFor(events), MAX_DELIVERY_WINDOW] after payment. Before or at `deliverBy` only a
 /// delivery (-> settle) or a failure (-> refund) is possible; after it only a refund is possible. Settle and refund
 /// therefore never compete for the same order, whatever the transaction order. A result reported after a timeout
-/// refund is still recorded (`lateResultHash`) without moving funds, so the reserve can refuse a top-up for it.
+/// refund is still recorded (`lateResultHash`) without moving funds, so the reserve can refuse a top-up for it; a
+/// failure reported after a timeout refund is recorded the same way (`failStatus`), so the reserve treats it exactly
+/// as it treats the same failure reported before the refund.
 ///
 /// There is no paid re-run: an order is one Swarm job and one charge of exactly its tier price, never more.
 /// A customer who wants the research again after a refund opens a new order (a new analysis at its tier price);
@@ -88,8 +90,22 @@ contract ImdPicksEscrow {
     /// @notice Payment engine revision (V10: fixed 0.5 IMD Swarm share, remainder split 50/25/25; V9: tiered pricing;
     /// V8: per-order deadline, late reports refunded, artifact checks).
     uint256 public constant ENGINE_VERSION = 10;
-    /// @notice The shortest delivery window a payment may declare (the 1-3 event target is 20 minutes before start).
+    /// @notice The absolute lower bound of any delivery window (kept for the SDK's deployment check). The binding
+    /// floor of an order is `minDeliveryWindowFor(events)`, which is longer for every event count.
     uint256 public constant MIN_DELIVERY_WINDOW = 10 minutes;
+    /// @notice Launch audit fix (finding 01d76ce7): the shortest delivery window a payment of a given size may declare.
+    /// The payer chooses `deliverBy`, and a report that lands after it refunds the whole escrowed remainder, so a
+    /// window shorter than the Swarm needs made the burn and both developer shares optional. Each floor is the
+    /// project's own lead-time target for the size band (20 / 30 / 45 minutes before the earliest start, see
+    /// web/src/engine/deadline.ts) minus 5 minutes: the site's 2-minute delivery margin plus 3 minutes for signing
+    /// and inclusion, so a deadline the site computes always clears it. A validated target leaves at least 10 minutes
+    /// above the measured p95 delivery time, so each floor stays above it too. Residual, accepted: a Swarm slower
+    /// than the floor still delivers late and the customer is refunded (the intended V8 protection).
+    uint256 public constant MIN_DELIVERY_WINDOW_SMALL = 15 minutes; // 1-3 events
+    uint256 public constant MIN_DELIVERY_WINDOW_MEDIUM = 25 minutes; // 4-7 events
+    uint256 public constant MIN_DELIVERY_WINDOW_LARGE = 40 minutes; // 8-14 events
+    uint256 public constant MEDIUM_WINDOW_MIN_EVENTS = 4;
+    uint256 public constant LARGE_WINDOW_MIN_EVENTS = 8;
     /// @notice The longest delivery window: a refund always opens no later than this after payment.
     uint256 public constant MAX_DELIVERY_WINDOW = 3 days;
     /// @notice V8.1: how long after a delivery callback the verifier has to attest or reject the artifacts. After it,
@@ -167,7 +183,9 @@ contract ImdPicksEscrow {
     event OrderDelivered(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri);
     /// @notice V8: a report arrived after the order's deadline. It is kept for the customer, labelled late, and the
     /// order refunds instead of settling. `afterRefund` is true when the order had already been refunded on timeout.
-    event OrderDeliveredLate(bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri, bool afterRefund);
+    event OrderDeliveredLate(
+        bytes32 indexed orderId, bytes32 indexed requestId, bytes32 resultHash, string uri, bool afterRefund
+    );
     event OrderFailed(bytes32 indexed orderId, bytes32 indexed requestId, uint8 status, bytes32 reason);
     event OrderSettled(bytes32 indexed orderId, uint256 burned, uint256 wallet1, uint256 wallet2);
     event OrderRefunded(bytes32 indexed orderId, address indexed payer, uint256 amount, bool timedOut);
@@ -231,6 +249,15 @@ contract ImdPicksEscrow {
         return PRICE_TIER_1;
     }
 
+    /// @notice The shortest delivery window (seconds after payment) an order of `events` events may declare:
+    /// 15 minutes for 1-3 events, 25 for 4-7, 40 for 8-14. Reverts outside 1..14.
+    function minDeliveryWindowFor(uint256 events) public pure returns (uint256) {
+        if (events == 0 || events > MAX_EVENTS) revert BadEventCount(events);
+        if (events >= LARGE_WINDOW_MIN_EVENTS) return MIN_DELIVERY_WINDOW_LARGE;
+        if (events >= MEDIUM_WINDOW_MIN_EVENTS) return MIN_DELIVERY_WINDOW_MEDIUM;
+        return MIN_DELIVERY_WINDOW_SMALL;
+    }
+
     /// @notice V9: the tier (1, 2 or 3) of an analysis of `events` events.
     function tierOf(uint256 events) public pure returns (uint8) {
         uint256 p = priceFor(events);
@@ -273,7 +300,9 @@ contract ImdPicksEscrow {
         if (o.escrow == 0) return (false, false);
         if (o.status == Status.Failed || o.status == Status.Late) return (true, false);
         if (o.status == Status.Submitted && block.timestamp > o.deliverBy) return (true, true);
-        if (o.status == Status.Delivered && o.verifiedAt == 0 && block.timestamp > uint256(o.reportedAt) + VERIFY_WINDOW) {
+        if (
+            o.status == Status.Delivered && o.verifiedAt == 0 && block.timestamp > uint256(o.reportedAt) + VERIFY_WINDOW
+        ) {
             return (true, true);
         }
         return (false, false);
@@ -288,7 +317,7 @@ contract ImdPicksEscrow {
     /// sorted event selection and an attempt number, so the same selection cannot be paid twice).
     /// @param events Number of events in the body, 1 to 14.
     /// @param deliverBy Unix time by which the report must be delivered to settle (the dynamic research deadline:
-    /// before the earliest selected event starts). Must lie MIN_DELIVERY_WINDOW..MAX_DELIVERY_WINDOW after now.
+    /// before the earliest selected event starts). Must lie minDeliveryWindowFor(events)..MAX_DELIVERY_WINDOW after now.
     /// @param expectedPrice V9: the price the customer was shown and approved; must equal `priceFor(events)`.
     /// @param body The Swarm job body (UTF-8 JSON), emitted whole by the Intake's `Requested` event.
     function pay(bytes32 clientOrderId, uint8 events, uint40 deliverBy, uint256 expectedPrice, bytes calldata body)
@@ -299,7 +328,10 @@ contract ImdPicksEscrow {
         uint256 price = priceFor(events); // reverts BadEventCount outside 1..14
         if (expectedPrice != price) revert PriceMismatch(expectedPrice, price);
         _checkBody(body);
-        if (deliverBy < block.timestamp + MIN_DELIVERY_WINDOW || deliverBy > block.timestamp + MAX_DELIVERY_WINDOW) {
+        if (
+            deliverBy < block.timestamp + minDeliveryWindowFor(events)
+                || deliverBy > block.timestamp + MAX_DELIVERY_WINDOW
+        ) {
             revert BadDeadline(deliverBy);
         }
         orderId = orderIdOf(msg.sender, clientOrderId);
@@ -338,7 +370,8 @@ contract ImdPicksEscrow {
         (bool ok, bool timedOut) = refundable(orderId);
         if (!ok) revert NotRefundable();
         uint256 amount = o.escrow;
-        // An unverified delivery that timed out is refunded as an unverifiable artifact (reserve-eligible).
+        // An unverified delivery that timed out is refunded as an unverifiable artifact. The reserve does not top it
+        // up: the report was delivered on time (`resultHash` is set) and the payer holds it.
         if (o.status == Status.Delivered) o.failStatus = 3;
         o.escrow = 0;
         o.status = Status.Refunded;
@@ -417,9 +450,16 @@ contract ImdPicksEscrow {
             emit CallbackIgnored(requestId, this.onResult.selector);
             return;
         }
-        if (o.status == Status.Refunded && o.reportedAt == 0 && o.failStatus == 0 && resultHash != bytes32(0)) {
-            // A report after a timeout refund: recorded for the customer and the reserve; no funds move.
+        if (o.status == Status.Refunded && o.reportedAt == 0 && o.failStatus == 0) {
+            // The Intake's outcome after a timeout refund: recorded for the customer and the reserve; no funds move.
             o.reportedAt = uint40(block.timestamp);
+            if (resultHash == bytes32(0) || bytes(uri).length == 0) {
+                // Launch audit fix (finding f44a20ff): no verifiable artifact is a Swarm failure whether it is
+                // reported before or after the permissionless timeout refund.
+                o.failStatus = 3;
+                emit OrderFailed(orderId, requestId, 3, "unverifiable-artifact");
+                return;
+            }
             o.lateResultHash = resultHash;
             lateReports += 1;
             emit OrderDeliveredLate(orderId, requestId, resultHash, uri, true);
@@ -454,7 +494,20 @@ contract ImdPicksEscrow {
         if (msg.sender != address(INTAKE)) revert NotIntake();
         bytes32 orderId = orderOfRequest[requestId];
         Order storage o = _orders[orderId];
-        if (orderId == bytes32(0) || o.requestId != requestId || o.status != Status.Submitted || !_completedByIntake(requestId)) {
+        if (orderId == bytes32(0) || o.requestId != requestId || !_completedByIntake(requestId)) {
+            emit CallbackIgnored(requestId, this.onFailure.selector);
+            return;
+        }
+        if (o.status == Status.Refunded && o.reportedAt == 0 && o.failStatus == 0) {
+            // Launch audit fix (finding f44a20ff): a failure reported after a timeout refund is recorded, like a
+            // late report is, so the reserve's answer no longer depends on whether the permissionless `refund` or
+            // the Intake's callback landed first. No funds move: the escrow was already returned to the payer.
+            o.reportedAt = uint40(block.timestamp);
+            o.failStatus = status == 1 ? 1 : 2;
+            emit OrderFailed(orderId, requestId, status, reason);
+            return;
+        }
+        if (o.status != Status.Submitted) {
             emit CallbackIgnored(requestId, this.onFailure.selector);
             return;
         }
@@ -492,7 +545,12 @@ contract ImdPicksEscrow {
         uint256 before = IMD.balanceOf(address(this));
         _call(abi.encodeCall(IERC20Min.approve, (address(INTAKE), share)));
         requestId = INTAKE.requestWithFailure(
-            ACTION, body, IIntake.Callback(address(this), this.onResult.selector), this.onFailure.selector, address(IMD), share
+            ACTION,
+            body,
+            IIntake.Callback(address(this), this.onResult.selector),
+            this.onFailure.selector,
+            address(IMD),
+            share
         );
         uint256 spent = before - IMD.balanceOf(address(this));
         if (spent != share) revert TokenTransferMismatch(share, spent);
@@ -529,7 +587,8 @@ contract ImdPicksEscrow {
     /// @dev SafeERC20-style call: reverts on failure or on a `false` return.
     function _call(bytes memory data) private {
         (bool ok, bytes memory ret) = address(IMD).call(data);
-        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || (ret.length == 0 && address(IMD).code.length == 0)) {
+        if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || (ret.length == 0 && address(IMD).code.length == 0))
+        {
             revert TokenCallFailed();
         }
     }

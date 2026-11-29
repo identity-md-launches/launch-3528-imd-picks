@@ -62,10 +62,17 @@ contract Handler is Base {
         if (!ok) return;
         (ImdPicksRefundReserve.Ineligible why,) = rr.eligibility(id);
         if (why != ImdPicksRefundReserve.Ineligible.None || rr.available() < rr.topUpOf(id)) {
-            try rr.topUp(id) { assertTrue(false, "ineligible top-up paid"); } catch {}
+            try rr.topUp(id) {
+                assertTrue(false, "ineligible top-up paid");
+            } catch {}
             return;
         }
         rr.topUp(id);
+        // Launch audit fixes: a top-up never follows a delivered report (on time or late) or a refusal.
+        assertTrue(
+            o.resultHash == bytes32(0) && o.lateResultHash == bytes32(0) && o.failStatus != 1,
+            "top-up for a report or a refusal"
+        );
         returnedTo[o.payer] += 5e17; // V10: the Swarm share, any tier
         calls++;
     }
@@ -80,7 +87,8 @@ contract Handler is Base {
         if (esc.getOrder(esc.orderIdOf(who, cid)).status != ImdPicksEscrow.Status.None) return;
         vm.startPrank(who);
         imd.approve(address(esc), _price(events));
-        (bytes32 orderId,) = esc.pay(cid, events, uint40(block.timestamp + 1 hours), _price(events), bytes("{\"events\":[]}"));
+        (bytes32 orderId,) =
+            esc.pay(cid, events, uint40(block.timestamp + 1 hours), _price(events), bytes("{\"events\":[]}"));
         vm.stopPrank();
         paidBy[who] += _price(events);
         paidTotal += _price(events);
@@ -99,7 +107,13 @@ contract Handler is Base {
         (,,, bool done) = ok ? intake.requests(o.requestId) : (address(0), address(0), bytes4(0), true);
         if (!ok || done) return;
         vm.prank(writer);
-        intake.complete(o.requestId, 0, keccak256(abi.encode(id)), "ipfs://r", abi.encode(o.requestId, keccak256(abi.encode(id)), "ipfs://r"));
+        intake.complete(
+            o.requestId,
+            0,
+            keccak256(abi.encode(id)),
+            "ipfs://r",
+            abi.encode(o.requestId, keccak256(abi.encode(id)), "ipfs://r")
+        );
         calls++;
     }
 
@@ -109,7 +123,22 @@ contract Handler is Base {
         if (!ok || done) return;
         uint8 s = refused ? 1 : 2;
         vm.prank(writer);
-        intake.complete(o.requestId, s, bytes32(0), "", abi.encode(o.requestId, uint256(s), bytes32(0), uint16(0), uint16(0), bytes("")));
+        intake.complete(
+            o.requestId,
+            s,
+            bytes32(0),
+            "",
+            abi.encode(o.requestId, uint256(s), bytes32(0), uint16(0), uint16(0), bytes(""))
+        );
+        calls++;
+    }
+
+    /// The verifier rejects an unattested delivery (finding 98720c13: refundable, never topped up).
+    function reject(uint256 i) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok || o.status != ImdPicksEscrow.Status.Delivered || o.verifiedAt != 0) return;
+        vm.prank(esc.VERIFIER());
+        esc.rejectDelivery(id, "rejected");
         calls++;
     }
 
@@ -180,7 +209,8 @@ contract ImdPicksEscrowInvariantTest is Fixture {
     function invariant_conservation() public view {
         assertEq(
             esc.totalPaid(),
-            esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded() + esc.totalEscrowed(),
+            esc.totalSwarmFunded() + esc.totalBurned() + esc.totalWallet1() + esc.totalWallet2() + esc.totalRefunded()
+                + esc.totalEscrowed(),
             "paid == swarm + burn + w1 + w2 + refunds + escrow"
         );
         assertEq(esc.totalPaid(), h.paidTotal(), "exactly the tier price per order, never more");
@@ -191,7 +221,9 @@ contract ImdPicksEscrowInvariantTest is Fixture {
         assertEq(esc.totalWallet1(), esc.totalWallet2(), "50/50");
         assertEq(esc.totalBurned(), 2 * esc.totalWallet1(), "burn == w1 + w2");
         assertEq(esc.totalBurned(), h.burnExpected(), "every settled analysis burns exactly half of (price - 0.5 IMD)");
-        assertEq(esc.totalWallet1(), h.w1Expected(), "every settled analysis pays wallet 1 a quarter of (price - 0.5 IMD)");
+        assertEq(
+            esc.totalWallet1(), h.w1Expected(), "every settled analysis pays wallet 1 a quarter of (price - 0.5 IMD)"
+        );
         assertEq(esc.totalSwarmFunded(), h.count() * 5e17, "V10: exactly 0.5 IMD to the Swarm per order, every tier");
         assertEq(imd.balanceOf(W1), esc.totalWallet1(), "w1 balance");
         assertEq(imd.balanceOf(W2), esc.totalWallet2(), "w2 balance");

@@ -11,6 +11,7 @@ interface Vm {
     }
 
     function warp(uint256) external;
+    function skip(bool) external;
     function prank(address) external;
     function startPrank(address) external;
     function stopPrank() external;
@@ -26,6 +27,7 @@ interface Vm {
     function createSelectFork(string calldata, uint256) external returns (uint256);
     function recordLogs() external;
     function getRecordedLogs() external returns (Log[] memory);
+    function getCode(string calldata) external view returns (bytes memory);
     function startBroadcast() external;
     function stopBroadcast() external;
     function label(address, string calldata) external;

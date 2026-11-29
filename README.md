@@ -20,7 +20,7 @@ Payment engine (optional, needs Foundry; nothing is deployed):
 ```bash
 cd contracts && ./test.sh                                                # unit, fuzz, invariant tests; refreshes abi/
 cd contracts && FORK_URL=https://ethereum-rpc.publicnode.com FORK_BLOCK=26516781 ./test.sh   # plus the mainnet-fork tests (pinned block)
-(cd contracts && VERIFIER_ADDRESS="<keeper address>" ./deploy.sh dry)    # deployment simulation on a fork (no key, no broadcast); VERIFIER_ADDRESS is required
+contracts/deploy.sh dry                                                  # deployment simulation on a fork (no key, no broadcast); both contracts, the brief's verifier
 cd web && node --test tests/*.test.mjs server/indexer.test.mjs           # engine, pricing, knowledge, revision, indexer/keeper tests
 cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS ABI and indexer typecheck
 ```
@@ -28,6 +28,24 @@ cd web && node scripts/gen-abi.mjs && npx tsc --noEmit -p server         # TS AB
 Production deployment and activation (V10.1, the only current checklist): [`docs/ACTIVATION.md`](docs/ACTIVATION.md). The older deployment notes in `docs/OPERATIONS.md` and `docs/PAYMENT_ENGINE.md` are superseded.
 
 `dist/` is the committed static export. Vite uses `base: "./"`, so every asset URL is relative. Fonts and photos are bundled locally, and the export works at an IPFS gateway subpath or an ENS name. Nothing was published from here.
+
+## Launch adaptation (V10 contracts, Ethereum Mainnet)
+
+The V10 escrow and refund reserve are prepared for launch through IdentityMD's project factory. Nothing is deployed,
+funded or activated by this repository. Details: `ADAPTATION.md` (each change and why), `docs/LAUNCH.md`
+(constructor arguments, on-chain checks, audit, test results, website and indexer configuration),
+`contracts/integration.mainnet.json`, `contracts/abi/`.
+
+- Sources live in `src/`, `test/` and `script/` at the repository root only, built with the root `foundry.toml`
+  (`bytecode_hash = "none"`). `contracts/test.sh` and `contracts/deploy.sh` run from the root.
+- Launch order and constructor arguments: `ImdPicksEscrow(0x3322e6dd06ade8377f1f1bcb766f6133d7b64d69)` (the
+  immutable verifier), then `ImdPicksRefundReserve(<escrow address>)`.
+- Named constants chosen for the launch (`src/ImdPicksEscrow.sol`): `MIN_DELIVERY_WINDOW_SMALL` = 15 minutes
+  (1-3 events), `MIN_DELIVERY_WINDOW_MEDIUM` = 25 minutes (4-7 events), `MIN_DELIVERY_WINDOW_LARGE` = 40 minutes
+  (8-14 events), with `MEDIUM_WINDOW_MIN_EVENTS` = 4 and `LARGE_WINDOW_MIN_EVENTS` = 8. They are the shortest
+  delivery window a payment may declare; a shorter one reverts `BadDeadline` and charges nothing.
+- The reserve does not top up an order whose report was delivered on time and then rejected or left unattested.
+- Offline `forge test`: 112 passed, 15 skipped (the Mainnet fork suite, which runs with `FORK_URL` set: 15 passed).
 
 ## V9.1 revision (2026-11-28, this round): reviewer findings
 

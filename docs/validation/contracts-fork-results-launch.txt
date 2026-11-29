@@ -1,0 +1,21 @@
+IMD PICKS launch adaptation: fork tests against Ethereum Mainnet state (nothing broadcast)
+command: FORK_URL=<Ethereum Mainnet RPC, e.g. https://ethereum-rpc.publicnode.com> FORK_BLOCK=26517657 forge test --match-path test/ImdPicksEscrow.fork.t.sol
+
+Ran 15 tests for test/ImdPicksEscrow.fork.t.sol:ImdPicksEscrowForkTest
+[PASS] test_fork_V10_1_pinnedTreasury_and_payToChange_reverts() (gas: 385335)
+[PASS] test_fork_V10_tier3_failure_refund() (gas: 672002)
+[PASS] test_fork_V10_tiers_realIntake_settle() (gas: 2517270)
+[PASS] test_fork_V1_resultArgsNamingAnotherRequest_ignored() (gas: 1072340)
+[PASS] test_fork_gasFigures() (gas: 2627575)
+[PASS] test_fork_launch_failureAfterTimeoutRefund_recorded_toppedUp() (gas: 2207412)
+[PASS] test_fork_launch_liveFacts() (gas: 46036)
+[PASS] test_fork_launch_rejectedDelivery_notToppedUp() (gas: 2153478)
+[PASS] test_fork_launch_shortDeadline_reverts_noCharge() (gas: 101272)
+[PASS] test_fork_realIntake_failure_refund() (gas: 689076)
+[PASS] test_fork_realTokenAndIntake_settle() (gas: 951647)
+[PASS] test_fork_refundReserve_fullRefund() (gas: 2155334)
+[PASS] test_fork_refusedOrder_onlyRefund_noSecondCharge() (gas: 759780)
+[PASS] test_fork_starvedCallback_timeoutRefund() (gas: 718017)
+[PASS] test_fork_tokenFacts() (gas: 40912)
+Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 1.31s (2.10s CPU time)
+Ran 1 test suite in 1.32s (1.31s CPU time): 15 tests passed, 0 failed, 0 skipped (15 total tests)

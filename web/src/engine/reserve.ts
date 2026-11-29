@@ -24,8 +24,11 @@ export const reserveAbi = parseAbi([
   "event ReserveFunded(address indexed from, uint256 amount)",
   "event RefundToppedUp(bytes32 indexed orderId, address indexed payer, uint256 amount)",
 ]);
-/** `Ineligible` in the contract: 0 eligible, 1 not refunded yet, 2 refused by the plane (never topped up), 3 done. */
-export const INELIGIBLE = ["eligible", "not-refunded", "refused", "already-topped-up", "late-report", "grace-pending", "intake-completed"] as const;
+/**
+ * `Ineligible` in the contract: 0 eligible, 1 not refunded yet, 2 refused by the plane (never topped up), 3 done,
+ * 7 (launch adaptation) a report was delivered on time and then rejected or left unattested: never topped up.
+ */
+export const INELIGIBLE = ["eligible", "not-refunded", "refused", "already-topped-up", "late-report", "grace-pending", "intake-completed", "report-delivered"] as const;
 /** V10: a top-up is the order's Swarm share: 0.5 IMD for every tier. */
 export const TOP_UP = EXPECTED.SWARM_SHARE; // 0.5 IMD
 

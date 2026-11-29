@@ -4,3 +4,6 @@ node_modules/
 .cache/
 *.tgz
 test/scratch/
+out/
+cache/
+broadcast/

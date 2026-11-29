@@ -389,25 +389,108 @@ contract ImdPicksAdversarialTest is Fixture {
         rr.topUp(bytes32("ghost"));
     }
 
-    /// No-report timeout refund: one second before the grace ends the top-up is refused, at the exact second it pays.
+    /// No-report timeout refund on a 1-hour order: the grace runs from the escrow's outer delivery bound
+    /// (submittedAt + 3 days), not from the refund. One second before bound + TOPUP_GRACE the top-up is refused,
+    /// at the exact second it pays, and the caller gains nothing.
     function test_reserve_graceBoundary_exactSecond() public {
         _fund(1e18);
         (bytes32 orderId,) = _pay(ALICE, "grace");
         vm.warp(esc.getOrder(orderId).deliverBy + 1);
         esc.refund(orderId);
-        uint256 fin = esc.getOrder(orderId).finalizedAt;
-        vm.warp(fin + rr.TOPUP_GRACE() - 1);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.GracePending
-            )
-        );
+        ImdPicksEscrow.Order memory o = esc.getOrder(orderId);
+        uint256 at = uint256(o.submittedAt) + 3 days + 1 days; // the escrow's outer bound + grace, by the brief's numbers
+        assertTrue(at > uint256(o.finalizedAt) + rr.TOPUP_GRACE(), "the outer bound is the later of the two here");
+        vm.warp(uint256(o.finalizedAt) + rr.TOPUP_GRACE()); // the old rule's moment: no longer enough
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
         rr.topUp(orderId);
-        vm.warp(fin + rr.TOPUP_GRACE());
+        vm.warp(at - 1);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        vm.warp(at);
         vm.prank(MALLORY);
         rr.topUp(orderId);
         assertEq(imd.balanceOf(ALICE), 100e18, "made whole");
         assertEq(imd.balanceOf(MALLORY), 100e18, "caller gains nothing");
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.AlreadyToppedUp));
+        rr.topUp(orderId);
+    }
+
+    /// A refund called after the outer bound: the grace counts from the refund itself, to the second.
+    function test_reserve_graceBoundary_lateRefund_countsFromRefund() public {
+        _fund(1e18);
+        (bytes32 orderId,) = _pay(ALICE, "graceLate");
+        vm.warp(uint256(esc.getOrder(orderId).submittedAt) + 5 days);
+        esc.refund(orderId);
+        uint256 fin = esc.getOrder(orderId).finalizedAt;
+        vm.warp(fin + 1 days - 1);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        vm.warp(fin + 1 days);
+        rr.topUp(orderId);
+        assertEq(imd.balanceOf(ALICE), 100e18, "made whole");
+    }
+
+    /// A Swarm failure (status 2) recorded after a no-report timeout refund is eligible at once: the grace exists
+    /// only to let a slow report land, and a failure is the opposite of a report.
+    function test_reserve_failureAfterTimeoutRefund_skipsGrace() public {
+        _fund(1e18);
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "failAfter");
+        vm.warp(esc.getOrder(orderId).deliverBy + 1);
+        esc.refund(orderId);
+        assertEq(_why(orderId), uint256(ImdPicksRefundReserve.Ineligible.GracePending), "pending before the failure");
+        _fail(requestId, 2);
+        assertEq(_why(orderId), uint256(ImdPicksRefundReserve.Ineligible.None), "eligible once the failure lands");
+        rr.topUp(orderId);
+        assertEq(imd.balanceOf(ALICE), 100e18, "made whole");
+    }
+
+    /// A refusal (status 1) recorded after a no-report timeout refund closes the top-up for good.
+    function test_reserve_refusalAfterTimeoutRefund_neverToppedUp() public {
+        _fund(1e18);
+        (bytes32 orderId, bytes32 requestId) = _pay(ALICE, "refuseAfter");
+        vm.warp(esc.getOrder(orderId).deliverBy + 1);
+        esc.refund(orderId);
+        _fail(requestId, 1);
+        vm.warp(block.timestamp + 30 days);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.Refused));
+        rr.topUp(orderId);
+        assertEq(rr.available(), 1e18, "reserve untouched");
+    }
+
+    /// The grace rule over every allowed deadline and refund time, against an independent model:
+    /// eligible exactly from max(submittedAt + 3 days, refund time) + 1 day.
+    /// forge-config: default.fuzz.runs = 1000
+    function testFuzz_reserve_graceModel(uint256 deadline, uint256 refundAfter, uint256 probe) public {
+        _fund(1e18);
+        uint256 t0 = block.timestamp;
+        deadline = bound(deadline, 15 minutes, 3 days);
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 1e18);
+        (bytes32 orderId,) = esc.pay("gm", 1, uint40(t0 + deadline), 1e18, BODY);
+        vm.stopPrank();
+        refundAfter = bound(refundAfter, deadline + 1, 10 days);
+        vm.warp(t0 + refundAfter);
+        esc.refund(orderId);
+        uint256 earliest = t0 + (refundAfter > 3 days ? refundAfter : 3 days) + 1 days;
+        probe = bound(probe, t0 + refundAfter, earliest + 2 days);
+        vm.warp(probe);
+        if (probe < earliest) {
+            vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+            rr.topUp(orderId);
+            assertEq(imd.balanceOf(ALICE), 995e17, "only the escrowed remainder (price - Swarm share) returned");
+        } else {
+            rr.topUp(orderId);
+            assertEq(imd.balanceOf(ALICE), 100e18, "made whole");
+        }
+    }
+
+    function _notEligible(ImdPicksRefundReserve.Ineligible why) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(ImdPicksRefundReserve.NotEligible.selector, why);
+    }
+
+    function _why(bytes32 orderId) internal view returns (uint256) {
+        (ImdPicksRefundReserve.Ineligible why,) = rr.eligibility(orderId);
+        return uint256(why);
     }
 
     /// A Late order (report after deadline, refunded) is never topped up; neither is a Delivered-then-unattested one.

@@ -32,6 +32,7 @@ contract LifecycleHandler is Base {
     uint256 public reserveFunded;
     uint256 public finalized;
     uint256 public wrongStateTries;
+    uint256 public graceTopUps;
 
     constructor(ImdPicksEscrow e, ImdPicksRefundReserve r, address w, address v) {
         esc = e;
@@ -214,6 +215,14 @@ contract LifecycleHandler is Base {
                 o.failStatus != 1 && o.resultHash == bytes32(0) && o.lateResultHash == bytes32(0),
                 "top-up for a refusal or a report"
             );
+            if (o.failStatus == 0) {
+                // A no-report timeout refund: independent model of the grace (finding 13f34e47's fix).
+                uint256 outer = uint256(o.submittedAt) + 3 days;
+                uint256 from = outer > o.finalizedAt ? outer : o.finalizedAt;
+                assertTrue(block.timestamp >= from + 1 days, "no-report top-up before max(outer bound, refund) + grace");
+                assertTrue(!_completed(o.requestId), "no-report top-up for a request the Intake completed");
+                graceTopUps++;
+            }
             assertEq(imd.balanceOf(o.payer) - payerBal, 5e17, "top-up is exactly the Swarm share");
             returnedOf[id] += 5e17;
             returnedTo[o.payer] += 5e17;
@@ -248,6 +257,18 @@ contract LifecycleHandler is Base {
 
     function longWait(uint256 s) external {
         vm.warp(block.timestamp + bound(s, 3 hours, 2 days));
+    }
+
+    /// Jumps to around the end of a no-report refund's top-up grace (max(submittedAt + 3 days, refund) + 1 day),
+    /// up to 2 seconds before or after it, then tries the top-up, so the grace boundary is actually exercised.
+    function waitToGraceAndTopUp(uint256 i, uint256 off) external {
+        (bool ok, bytes32 id, ImdPicksEscrow.Order memory o) = _pick(i);
+        if (!ok || o.status != ImdPicksEscrow.Status.Refunded || o.failStatus != 0) return;
+        uint256 outer = uint256(o.submittedAt) + 3 days;
+        uint256 t = (outer > o.finalizedAt ? outer : o.finalizedAt) + 1 days;
+        t = t + bound(off, 0, 4) - 2;
+        if (t > block.timestamp) vm.warp(t);
+        this.topUp(i);
     }
 
     /// The common happy path in one step, so settlement is reached often: a report, then the verifier's attestation.

@@ -230,6 +230,22 @@ contract ImdPicksWalletGasTest is WalletGas {
         assertEq(imd.balanceOf(ALICE) - before, 5e17, "top-up");
     }
 
+    /// A no-report timeout refund's top-up, which reads the Intake after the grace: same at wallet gas.
+    function test_walletGas_reserve_topUp_afterGrace() public {
+        vm.prank(FUNDER);
+        imd.approve(address(rr), 1e18);
+        vm.prank(FUNDER);
+        rr.fund(1e18);
+        (bytes32 orderId,) = _pay("graceGas", 1);
+        vm.warp(block.timestamp + 1 hours + 1);
+        esc.refund(orderId);
+        vm.warp(uint256(esc.getOrder(orderId).submittedAt) + 4 days);
+        assertSameAtWalletGas(KEEPER, address(rr), abi.encodeCall(rr.topUp, (orderId)));
+        uint256 before = imd.balanceOf(ALICE);
+        rr.topUp(orderId);
+        assertEq(imd.balanceOf(ALICE) - before, 5e17, "top-up");
+    }
+
     /// The deliver-verify-settle path at wallet gas, composed: every step's lowest passing gas does the work.
     function test_walletGas_fullSettlePath_endState() public {
         (bytes32 orderId, bytes32 requestId) = _pay("path", 1);

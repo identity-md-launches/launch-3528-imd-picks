@@ -15,6 +15,7 @@ contract ImdPicksEscrowForkTest is Base {
     address internal constant BURN = 0x000000000000000000000000000000000000dEaD;
     address internal constant W1 = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address internal constant W2 = 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
+    address internal constant VERIFIER = 0x3322E6DD06Ade8377F1f1BCb766f6133d7b64D69; // the reserve's checkEscrow requires it
     address internal constant CUSTOMER = address(0xC0FFEE);
     address internal constant TIER_CUSTOMER = address(0x71E2);
     address internal constant INTAKE_OWNER = 0x047F606fD5b2BaA5f5C6c4aB8958E45CB6B054B7;
@@ -31,7 +32,7 @@ contract ImdPicksEscrowForkTest is Base {
         if (blk == 0) vm.createSelectFork(url);
         else vm.createSelectFork(url, blk);
         on = true;
-        esc = new ImdPicksEscrow(address(this));
+        esc = new ImdPicksEscrow(VERIFIER);
         treasury = INTAKE.payTo();
         writer = INTAKE.writer();
         // Fund a fresh customer with 3 IMD from the Swarm treasury (fork-local impersonation).
@@ -78,7 +79,8 @@ contract ImdPicksEscrowForkTest is Base {
         assertEq(uint256(o.status), 2, "Delivered through the real Intake callback and stipend");
         assertEq(o.resultHash, h, "result hash");
 
-        esc.verifyDelivery(orderId, h, keccak256("artifacts")); // this test contract is the verifier
+        vm.prank(VERIFIER);
+        esc.verifyDelivery(orderId, h, keccak256("artifacts")); // the brief's verifier
         esc.settle(orderId);
         assertEq(IMD.balanceOf(BURN), b0 + 25e16, "burn +0.25");
         assertEq(IMD.balanceOf(W1), w10 + 125e15, "w1 +0.125");
@@ -220,6 +222,7 @@ contract ImdPicksEscrowForkTest is Base {
         INTAKE.complete(requestId, 0, h, "ipfs://bafyreport", abi.encode(requestId, h, "ipfs://bafyreport"));
         emit log_named_uint("gas Intake.complete incl. onResult (paid by the Swarm writer)", g - gasleft());
         g = gasleft();
+        vm.prank(VERIFIER);
         esc.verifyDelivery(orderId, h, keccak256("artifacts"));
         emit log_named_uint("gas verifyDelivery (keeper)", g - gasleft());
         g = gasleft();
@@ -264,6 +267,7 @@ contract ImdPicksEscrowForkTest is Base {
             bytes32 h = keccak256(abi.encode("tier", i));
             vm.prank(writer);
             INTAKE.complete(requestId, 0, h, "ipfs://bafytier", abi.encode(requestId, h, "ipfs://bafytier"));
+            vm.prank(VERIFIER);
             esc.verifyDelivery(orderId, h, keccak256("artifacts"));
             esc.settle(orderId);
             assertEq(IMD.balanceOf(BURN) - b0, (p[i] - 5e17) / 2, "burn: 0.25 / 0.5 / 0.75");
@@ -372,7 +376,8 @@ contract ImdPicksEscrowForkTest is Base {
         bytes32 h = keccak256("report");
         vm.prank(writer);
         INTAKE.complete(requestId, 0, h, "ipfs://bafyreport", abi.encode(requestId, h, "ipfs://bafyreport"));
-        esc.rejectDelivery(orderId, "report-schema-invalid"); // this test contract is the fork escrow's verifier
+        vm.prank(VERIFIER);
+        esc.rejectDelivery(orderId, "report-schema-invalid"); // the brief's verifier
         esc.refund(orderId);
         vm.expectRevert(
             abi.encodeWithSelector(

@@ -70,7 +70,7 @@ contract ImdPicksRefundReserveTest is Fixture {
         vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
         _deliver(requestId);
         esc.refund(orderId);
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(uint256(esc.getOrder(orderId).submittedAt) + 4 days); // past the outer bound + TOPUP_GRACE (finding 13f34e47)
         vm.expectRevert(
             abi.encodeWithSelector(
                 ImdPicksRefundReserve.NotEligible.selector, ImdPicksRefundReserve.Ineligible.IntakeCompleted

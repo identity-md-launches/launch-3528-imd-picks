@@ -39,6 +39,8 @@ export const PARALLEL = 4; // Swarm jobs assumed to run concurrently when conver
 export const DELIVERY_MARGIN_MS = 2 * 60_000; // the report must land this long before the earliest start
 export const MIN_DELIVERY_WINDOW_S = 600; // ImdPicksEscrow.MIN_DELIVERY_WINDOW
 export const MAX_DELIVERY_WINDOW_S = 3 * 86400; // ImdPicksEscrow.MAX_DELIVERY_WINDOW
+/** Slack under the 3-day cap: the escrow measures it from the block timestamp, which trails the browser clock (finding 08afe707). */
+export const MAX_WINDOW_SLACK_S = 600;
 
 export const tierOf = (n: number): Tier => TIERS.find((t) => n <= t.maxEvents) ?? TIERS[TIERS.length - 1];
 
@@ -133,7 +135,7 @@ export function deliverByFor(events: { start: string }[], nowMs = Date.now()): n
   if (!events.length) return null;
   const earliest = Math.min(...events.map((e) => new Date(e.start).getTime()));
   const nowS = Math.floor(nowMs / 1000);
-  const by = Math.min(Math.floor((earliest - DELIVERY_MARGIN_MS) / 1000), nowS + MAX_DELIVERY_WINDOW_S);
+  const by = Math.min(Math.floor((earliest - DELIVERY_MARGIN_MS) / 1000), nowS + MAX_DELIVERY_WINDOW_S - MAX_WINDOW_SLACK_S);
   return by >= nowS + MIN_DELIVERY_WINDOW_S ? by : null;
 }
 

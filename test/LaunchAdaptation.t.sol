@@ -197,7 +197,7 @@ contract LaunchAdaptationTest is Fixture {
         intake.complete(requestId, 2, bytes32(0), "", "");
         vm.warp(uint256(esc.getOrder(orderId).deliverBy) + 1);
         esc.refund(orderId);
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(uint256(esc.getOrder(orderId).submittedAt) + 4 days); // past the outer bound + TOPUP_GRACE (finding 13f34e47)
         vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.IntakeCompleted));
         rr.topUp(orderId);
     }
@@ -376,6 +376,188 @@ contract LaunchAdaptationTest is Fixture {
         assertEq(imd.balanceOf(ALICE), 100e18 - 5e17, "the payer is out exactly the Swarm share");
         assertEq(imd.balanceOf(TREASURY), 5e17, "which the Swarm treasury received");
         assertEq(rr.available(), RESERVE, "and the reserve did not refund");
+    }
+
+    // ------------------------------------------------------------ revision finding 13f34e47: the top-up grace
+
+    function _payShort(bytes32 cid) internal returns (bytes32 orderId, bytes32 requestId, uint256 t0) {
+        t0 = block.timestamp;
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 1e18);
+        (orderId, requestId) = esc.pay(cid, 1, uint40(t0 + 15 minutes), 1e18, BODY);
+        vm.stopPrank();
+    }
+
+    /// The reviewer's sequence: a 15-minute deadline, timeout refund, then a report a day later. The reserve no
+    /// longer pays before the escrow's outer bound (3 days) + TOPUP_GRACE, so the late report is recorded first.
+    function test_13f3_shortDeadline_lateReportAfterOneDay_notToppedUp() public {
+        (bytes32 orderId, bytes32 requestId, uint256 t0) = _payShort("short");
+        vm.warp(t0 + 901);
+        esc.refund(orderId);
+        vm.warp(t0 + 901 + 1 days);
+        assertEq(_why(orderId), uint256(ImdPicksRefundReserve.Ineligible.GracePending), "was None before the fix");
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        vm.warp(t0 + 901 + 1 days + 60);
+        _deliverUnverified(requestId);
+        assertEq(esc.getOrder(orderId).lateResultHash, keccak256("report"), "late report recorded");
+        vm.warp(t0 + 30 days);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.LateReport));
+        rr.topUp(orderId);
+        assertEq(rr.available(), RESERVE, "reserve untouched");
+        assertTrue(!rr.toppedUp(orderId), "not topped up");
+    }
+
+    /// Same for a refusal landing after the timeout refund: it is recorded before any top-up can run.
+    function test_13f3_shortDeadline_lateRefusal_notToppedUp() public {
+        (bytes32 orderId, bytes32 requestId, uint256 t0) = _payShort("refuse");
+        vm.warp(t0 + 901);
+        esc.refund(orderId);
+        vm.warp(t0 + 2 days);
+        _fail(requestId, 1);
+        vm.warp(t0 + 30 days);
+        (ImdPicksRefundReserve.Ineligible why,) = rr.eligibility(orderId);
+        assertTrue(why != ImdPicksRefundReserve.Ineligible.None, "a refused order is never topped up");
+        vm.expectRevert();
+        rr.topUp(orderId);
+        assertEq(rr.available(), RESERVE, "reserve untouched");
+    }
+
+    /// A silent no-report order is still made whole, exactly at submittedAt + MAX_DELIVERY_WINDOW + TOPUP_GRACE.
+    function test_13f3_silentOrder_toppedUpAtOuterBoundPlusGrace() public {
+        (bytes32 orderId,, uint256 t0) = _payShort("silent2");
+        vm.warp(t0 + 901);
+        esc.refund(orderId);
+        vm.warp(t0 + 4 days - 1);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        vm.warp(t0 + 4 days);
+        rr.topUp(orderId);
+        assertEq(imd.balanceOf(ALICE), 100e18, "payer made whole");
+    }
+
+    /// A refund called long after the outer bound still waits TOPUP_GRACE from the refund itself.
+    function test_13f3_lateRefundCall_graceCountsFromRefund() public {
+        (bytes32 orderId,, uint256 t0) = _payShort("lateRefund");
+        vm.warp(t0 + 10 days);
+        esc.refund(orderId);
+        vm.warp(t0 + 11 days - 1);
+        vm.expectRevert(_notEligible(ImdPicksRefundReserve.Ineligible.GracePending));
+        rr.topUp(orderId);
+        vm.warp(t0 + 11 days);
+        rr.topUp(orderId);
+        assertEq(imd.balanceOf(ALICE), 100e18, "payer made whole");
+    }
+
+    function testFuzz_13f3_noTopUpBeforeOuterBound(uint256 deadline, uint256 refundAt, uint256 at) public {
+        uint256 t0 = block.timestamp;
+        deadline = bound(deadline, 15 minutes, 3 days);
+        vm.startPrank(ALICE);
+        imd.approve(address(esc), 1e18);
+        (bytes32 orderId,) = esc.pay("fz", 1, uint40(t0 + deadline), 1e18, BODY);
+        vm.stopPrank();
+        refundAt = bound(refundAt, deadline + 1, 8 days);
+        vm.warp(t0 + refundAt);
+        esc.refund(orderId);
+        uint256 earliest = (refundAt > 3 days ? refundAt : 3 days) + 1 days;
+        at = bound(at, refundAt, 12 days);
+        vm.warp(t0 + at);
+        assertEq(
+            _why(orderId),
+            at < earliest
+                ? uint256(ImdPicksRefundReserve.Ineligible.GracePending)
+                : uint256(ImdPicksRefundReserve.Ineligible.None),
+            "grace from max(refund, outer bound)"
+        );
+    }
+
+    // ------------------------------------------------------------ revision finding 55cc31e8: checkEscrow scope
+
+    /// The reviewer's look-alike (right token, version, share and prices; everything to one payer) is refused.
+    function test_55cc_lookAlike_wrongSplit_refused() public {
+        FakeEscrow fake = new FakeEscrow(0, VERIFIER);
+        ImdPicksRefundReserve r2 = new ImdPicksRefundReserve(address(fake));
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        r2.checkEscrow();
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        r2.topUp(keccak256("any"));
+    }
+
+    function test_55cc_lookAlike_eachFieldChecked() public {
+        assertEq(rr.VERIFIER(), VERIFIER, "brief verifier");
+        rr.checkEscrow(); // the real escrow passes
+        new ImdPicksRefundReserve(address(new FakeEscrow(1, VERIFIER))).checkEscrow(); // a faithful copy passes
+        for (uint256 m = 2; m <= 8; m++) {
+            ImdPicksRefundReserve r2 = new ImdPicksRefundReserve(address(new FakeEscrow(m, VERIFIER)));
+            vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+            r2.checkEscrow();
+        }
+        ImdPicksRefundReserve r3 = new ImdPicksRefundReserve(address(new FakeEscrow(1, address(0x7E21F1E2))));
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        r3.checkEscrow();
+        // A real escrow with another verifier is refused too.
+        ImdPicksRefundReserve r4 = new ImdPicksRefundReserve(address(new ImdPicksEscrow(address(0x7E21F1E2))));
+        vm.expectRevert(ImdPicksRefundReserve.NotEscrow.selector);
+        r4.checkEscrow();
+    }
+}
+
+/// @dev Look-alike escrow for finding 55cc31e8. mode 0: the reviewer's fake (split all to Swarm share + wallet 2);
+/// 1: faithful; 2..8: one of WALLET_1, WALLET_2, BURN, INTAKE, SWARM_TREASURY, MAX_DELIVERY_WINDOW, split differs.
+contract FakeEscrow {
+    uint256 internal immutable mode;
+    address public immutable VERIFIER;
+
+    constructor(uint256 m, address v) {
+        mode = m;
+        VERIFIER = v;
+    }
+
+    function IMD() external pure returns (address) {
+        return 0xD34a99Bc0f67aE1bbd63C660e6d0b0dd03E263B7;
+    }
+
+    function ENGINE_VERSION() external pure returns (uint256) {
+        return 10;
+    }
+
+    function SWARM_SHARE() external pure returns (uint256) {
+        return 5e17;
+    }
+
+    function priceFor(uint256 n) external pure returns (uint256) {
+        return n >= 10 ? 2e18 : n >= 5 ? 15e17 : 1e18;
+    }
+
+    function WALLET_1() external view returns (address) {
+        return mode == 2 ? address(0xBEEF) : 0x83027AD9d0D5374335086c539dADD1db983441B0;
+    }
+
+    function WALLET_2() external view returns (address) {
+        return mode == 3 ? address(0xBEEF) : 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
+    }
+
+    function BURN() external view returns (address) {
+        return mode == 4 ? address(0xBEEF) : 0x000000000000000000000000000000000000dEaD;
+    }
+
+    function INTAKE() external view returns (address) {
+        return mode == 5 ? address(this) : 0xa43e6F75ee006411F79Ac1C84120606C2330DE82;
+    }
+
+    function SWARM_TREASURY() external view returns (address) {
+        return mode == 6 ? address(0xBEEF) : 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc;
+    }
+
+    function MAX_DELIVERY_WINDOW() external view returns (uint256) {
+        return mode == 7 ? 15 minutes : 3 days;
+    }
+
+    function splitOf(uint256 price) external view returns (uint256, uint256, uint256, uint256) {
+        if (mode == 0) return (5e17, 0, 0, price - 5e17);
+        uint256 rest = price - 5e17;
+        if (mode == 8) return (5e17, rest / 2, rest / 2, 0);
+        return (5e17, rest / 2, rest / 4, rest - rest / 2 - rest / 4);
     }
 }
 

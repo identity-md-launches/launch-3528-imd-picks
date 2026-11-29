@@ -45,7 +45,10 @@ test("deliverBy: before the earliest start, inside the escrow's bounds; late is 
   const by = deliverByFor([{ start: at(90) }, { start: at(300) }], NOW);
   assert.equal(by, Math.floor((NOW + 88 * 60_000) / 1000));
   assert.equal(deliverByFor([{ start: at(11) }], NOW), null, "under the 10-minute minimum window plus margin");
-  assert.equal(deliverByFor([{ start: at(10 * 1440) }], NOW), Math.floor(NOW / 1000) + 3 * 86400, "capped at 3 days");
+  assert.equal(deliverByFor([{ start: at(10 * 1440) }], NOW), Math.floor(NOW / 1000) + 3 * 86400 - 600, "capped 10 minutes under 3 days");
+  // Finding 08afe707: a browser clock ahead of the latest block must still produce a deadline the escrow accepts.
+  const T = 1_800_000_000, skewed = deliverByFor([{ start: new Date((T + 5 * 86400) * 1000).toISOString() }], (T + 6) * 1000);
+  assert.ok(skewed !== null && skewed <= T + 3 * 86400, "inside block.timestamp + MAX_DELIVERY_WINDOW");
   assert.equal(isPreEvent(NOW, at(1)), true); assert.equal(isPreEvent(NOW + 60_000, at(1)), false);
   assert.equal(TIERS.length, 3);
 });

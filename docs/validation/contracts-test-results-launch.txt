@@ -1,6 +1,7 @@
-IMD PICKS launch adaptation: offline contract tests
-command: FOUNDRY_FUZZ_SEED=0xe3e7e8810e6595a060d5192c61089d8da67c7e0707a2b6bc94560ad515764d4a forge test (root foundry.toml: solc 0.8.28, cancun, optimizer 200, bytecode_hash none, fuzz 1000 runs, invariant 128 x 60, fail_on_revert)
-forge Version: 1.9.0
+IMD PICKS launch adaptation (revision): offline suite
+command: FOUNDRY_FUZZ_SEED=0xe3e7e8810e6595a060d5192c61089d8da67c7e0707a2b6bc94560ad515764d4a forge test
+
+No files changed, compilation skipped
 
 Ran 15 tests for test/ImdPicksEscrow.fork.t.sol:ImdPicksEscrowForkTest
 [SKIP] test_fork_V10_1_pinnedTreasury_and_payToChange_reverts() (gas: 0)
@@ -18,63 +19,74 @@ Ran 15 tests for test/ImdPicksEscrow.fork.t.sol:ImdPicksEscrowForkTest
 [SKIP] test_fork_refusedOrder_onlyRefund_noSecondCharge() (gas: 0)
 [SKIP] test_fork_starvedCallback_timeoutRefund() (gas: 0)
 [SKIP] test_fork_tokenFacts() (gas: 0)
-Suite result: ok. 0 passed; 0 failed; 15 skipped; finished in 1.44ms (471.56µs CPU time)
-Ran 22 tests for test/LaunchAdaptation.t.sol:LaunchAdaptationTest
-[PASS] testFuzz_01d7_window(uint8,uint32) (runs: 1000, μ: 318830, ~: 507217)
+Suite result: ok. 0 passed; 0 failed; 15 skipped; finished in 5.39ms (3.53ms CPU time)
+
+Ran 29 tests for test/LaunchAdaptation.t.sol:LaunchAdaptationTest
+[PASS] testFuzz_01d7_window(uint8,uint32) (runs: 1000, μ: 310165, ~: 507195)
+[PASS] testFuzz_13f3_noTopUpBeforeOuterBound(uint256,uint256,uint256) (runs: 1000, μ: 651727, ~: 655952)
 [PASS] test_01d7_everyEventCount_floorIsExact() (gas: 6359686)
-[PASS] test_01d7_floorConstants() (gas: 271829)
-[PASS] test_01d7_siteDeadlines_accepted() (gas: 2416013)
-[PASS] test_01d7_tenMinuteDeadline_fourteenEvents_reverts_noCharge() (gas: 101863)
-[PASS] test_6809_understatedCount_rejected_costsSwarmShare_reserveRefuses() (gas: 932641)
+[PASS] test_01d7_floorConstants() (gas: 271874)
+[PASS] test_01d7_siteDeadlines_accepted() (gas: 2415926)
+[PASS] test_01d7_tenMinuteDeadline_fourteenEvents_reverts_noCharge() (gas: 101819)
+[PASS] test_13f3_lateRefundCall_graceCountsFromRefund() (gas: 871302)
+[PASS] test_13f3_shortDeadline_lateRefusal_notToppedUp() (gas: 842786)
+[PASS] test_13f3_shortDeadline_lateReportAfterOneDay_notToppedUp() (gas: 988429)
+[PASS] test_13f3_silentOrder_toppedUpAtOuterBoundPlusGrace() (gas: 871224)
+[PASS] test_55cc_lookAlike_eachFieldChecked() (gas: 21164918)
+[PASS] test_55cc_lookAlike_wrongSplit_refused() (gas: 1934644)
+[PASS] test_6809_understatedCount_rejected_costsSwarmShare_reserveRefuses() (gas: 942783)
 [PASS] test_9872_enumValuesStable() (gas: 493)
-[PASS] test_9872_noReportOutcomes_stillToppedUp() (gas: 1606638)
-[PASS] test_9872_rejectedDelivery_notToppedUp() (gas: 993699)
-[PASS] test_9872_repeatedRejections_cannotDrainReserve() (gas: 13909635)
-[PASS] test_9872_unattestedDelivery_notToppedUp() (gas: 848130)
-[PASS] test_f44a_control_failureBeforeRefund_sameOutcome() (gas: 949583)
-[PASS] test_f44a_emptyResultAfterTimeoutRefund_isFailure_toppedUp() (gas: 1687050)
-[PASS] test_f44a_failureAfterTimeoutRefund_recorded_andToppedUp() (gas: 1138595)
-[PASS] test_f44a_failureCallback_onlyRecordsTimeoutRefunds() (gas: 872289)
-[PASS] test_f44a_failureWithoutCallback_stillRefused() (gas: 765000)
-[PASS] test_f44a_refusalAfterTimeoutRefund_recorded_notToppedUp() (gas: 857250)
-[PASS] test_f44a_reportAfterTimeoutRefund_stillLate_secondOutcomeIgnored() (gas: 986525)
-[PASS] test_launch_reserveConstructor_makesNoCall_checksOnFirstUse() (gas: 1382301)
-[PASS] test_launch_reserveConstructor_zeroEscrow_reverts() (gas: 193169)
-[PASS] test_launch_reserve_realEscrow_passesCheck() (gas: 30738)
-[PASS] test_launch_reserve_wrongContract_refusedOnFundAndTopUp() (gas: 1429319)
-Suite result: ok. 22 passed; 0 failed; 0 skipped; finished in 249.91ms (247.77ms CPU time)
+[PASS] test_9872_noReportOutcomes_stillToppedUp() (gas: 1627043)
+[PASS] test_9872_rejectedDelivery_notToppedUp() (gas: 1014130)
+[PASS] test_9872_repeatedRejections_cannotDrainReserve() (gas: 14113862)
+[PASS] test_9872_unattestedDelivery_notToppedUp() (gas: 858376)
+[PASS] test_f44a_control_failureBeforeRefund_sameOutcome() (gas: 959763)
+[PASS] test_f44a_emptyResultAfterTimeoutRefund_isFailure_toppedUp() (gas: 1707366)
+[PASS] test_f44a_failureAfterTimeoutRefund_recorded_andToppedUp() (gas: 1158887)
+[PASS] test_f44a_failureCallback_onlyRecordsTimeoutRefunds() (gas: 872363)
+[PASS] test_f44a_failureWithoutCallback_stillRefused() (gas: 803007)
+[PASS] test_f44a_refusalAfterTimeoutRefund_recorded_notToppedUp() (gas: 867473)
+[PASS] test_f44a_reportAfterTimeoutRefund_stillLate_secondOutcomeIgnored() (gas: 996704)
+[PASS] test_launch_reserveConstructor_makesNoCall_checksOnFirstUse() (gas: 1696646)
+[PASS] test_launch_reserveConstructor_zeroEscrow_reverts() (gas: 216359)
+[PASS] test_launch_reserve_realEscrow_passesCheck() (gas: 40813)
+[PASS] test_launch_reserve_wrongContract_refusedOnFundAndTopUp() (gas: 1743653)
+Suite result: ok. 29 passed; 0 failed; 0 skipped; finished in 534.26ms (531.99ms CPU time)
+
 Ran 4 tests for test/LaunchAdaptation.t.sol:LaunchRehearsalTest
-[PASS] test_launch_bothContracts_deployInOneCall_onAnEmptyChain() (gas: 4227775)
-[PASS] test_launch_constructorsAreOrderIndependent() (gas: 4188660)
-[PASS] test_launch_noOwnerOrAdminSurface() (gas: 4622680)
-[PASS] test_launch_runtimeSize_andNoForbiddenOpcodes() (gas: 11784937)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 34.18ms (34.04ms CPU time)
+[PASS] test_launch_bothContracts_deployInOneCall_onAnEmptyChain() (gas: 4555518)
+[PASS] test_launch_constructorsAreOrderIndependent() (gas: 4516466)
+[PASS] test_launch_noOwnerOrAdminSurface() (gas: 4940500)
+[PASS] test_launch_runtimeSize_andNoForbiddenOpcodes() (gas: 12777282)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 27.62ms (27.49ms CPU time)
+
 Ran 15 tests for test/ImdPicksRefundReserve.t.sol:ImdPicksRefundReserveTest
-[PASS] testFuzz_outcomes_neverOverRefund(uint8,uint256) (runs: 1000, μ: 3545002, ~: 3034810)
-[PASS] test_V10_tiers_fullRefund_escrowPlusHalfImd() (gas: 1679121)
-[PASS] test_V8_intakeCompletedWithoutEscrowRecord_notToppedUp() (gas: 841654)
-[PASS] test_V8_lateReport_notToppedUp() (gas: 886858)
-[PASS] test_V8_reportAfterTimeoutRefund_notToppedUp() (gas: 958522)
-[PASS] test_failedOrder_fullRefund_exactlyOneImd() (gas: 940754)
-[PASS] test_feeOnTransfer_rejected() (gas: 176826)
-[PASS] test_noAdminSurface() (gas: 140493)
-[PASS] test_nonEscrow_refusedOnFirstUse() (gas: 193017)
-[PASS] test_notRefundedStates_notEligible() (gas: 1768712)
-[PASS] test_onlyOnce() (gas: 950096)
-[PASS] test_reentrancy_viaTokenHook_blocked() (gas: 1012443)
-[PASS] test_refusedOrder_notToppedUp() (gas: 792957)
-[PASS] test_reserveTooLow_revertsThenWorksAfterFunding() (gas: 3767292)
-[PASS] test_timeoutOrder_fullRefund() (gas: 783947)
-Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 1.45s (1.46s CPU time)
+[PASS] testFuzz_outcomes_neverOverRefund(uint8,uint256) (runs: 1000, μ: 3639320, ~: 3129743)
+[PASS] test_V10_tiers_fullRefund_escrowPlusHalfImd() (gas: 1699591)
+[PASS] test_V8_intakeCompletedWithoutEscrowRecord_notToppedUp() (gas: 877210)
+[PASS] test_V8_lateReport_notToppedUp() (gas: 897037)
+[PASS] test_V8_reportAfterTimeoutRefund_notToppedUp() (gas: 979027)
+[PASS] test_failedOrder_fullRefund_exactlyOneImd() (gas: 950978)
+[PASS] test_feeOnTransfer_rejected() (gas: 187003)
+[PASS] test_noAdminSurface() (gas: 140559)
+[PASS] test_nonEscrow_refusedOnFirstUse() (gas: 216273)
+[PASS] test_notRefundedStates_notEligible() (gas: 1819607)
+[PASS] test_onlyOnce() (gas: 970455)
+[PASS] test_reentrancy_viaTokenHook_blocked() (gas: 1022645)
+[PASS] test_refusedOrder_notToppedUp() (gas: 803136)
+[PASS] test_reserveTooLow_revertsThenWorksAfterFunding() (gas: 3838715)
+[PASS] test_timeoutOrder_fullRefund() (gas: 794272)
+Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 2.67s (2.68s CPU time)
+
 Ran 70 tests for test/ImdPicksEscrow.t.sol:ImdPicksEscrowTest
-[PASS] testFuzz_V10_1_anyOtherTreasury_reverts(address,uint8) (runs: 1000, μ: 367389, ~: 367549)
-[PASS] testFuzz_V10_refundPlusSwarmIsPrice(uint8,uint8) (runs: 1000, μ: 779146, ~: 800936)
+[PASS] testFuzz_V10_1_anyOtherTreasury_reverts(address,uint8) (runs: 1000, μ: 367388, ~: 367549)
+[PASS] testFuzz_V10_refundPlusSwarmIsPrice(uint8,uint8) (runs: 1000, μ: 779000, ~: 800936)
 [PASS] testFuzz_V10_splitOf_rejectsNonTier(uint256) (runs: 1000, μ: 9563, ~: 9563)
-[PASS] testFuzz_V8_settleXorRefund(uint32,bool) (runs: 1000, μ: 785178, ~: 683509)
-[PASS] testFuzz_V9_tierChargeAndSplit(uint8,bool) (runs: 1000, μ: 898807, ~: 750291)
+[PASS] testFuzz_V8_settleXorRefund(uint32,bool) (runs: 1000, μ: 783693, ~: 683509)
+[PASS] testFuzz_V9_tierChargeAndSplit(uint8,bool) (runs: 1000, μ: 898811, ~: 750291)
 [PASS] testFuzz_invalidEvents_revert(uint8) (runs: 1000, μ: 91545, ~: 91546)
-[PASS] testFuzz_outcomes_conserveValue(uint8,uint256) (runs: 1000, μ: 4428038, ~: 3495199)
-[PASS] testFuzz_pay_anyValidInput(bytes32,uint8,uint16,uint256) (runs: 1000, μ: 607494, ~: 568538)
+[PASS] testFuzz_outcomes_conserveValue(uint8,uint256) (runs: 1000, μ: 4444369, ~: 3493834)
+[PASS] testFuzz_pay_anyValidInput(bytes32,uint8,uint16,uint256) (runs: 1000, μ: 605683, ~: 567757)
 [PASS] test_V10_1_swarmTreasuryChanged_reverts_noCharge() (gas: 907237)
 [PASS] test_V10_distributionOf_everyEventCount() (gas: 108781)
 [PASS] test_V10_intakeAbove05_blocksEveryTier_noCharge() (gas: 968771)
@@ -125,7 +137,7 @@ Ran 70 tests for test/ImdPicksEscrow.t.sol:ImdPicksEscrowTest
 [PASS] test_noAdminSurface() (gas: 5665)
 [PASS] test_onResult_gasUnderStipend_longUri() (gas: 1057545)
 [PASS] test_orderId_boundToPayer_noSquatting() (gas: 876286)
-[PASS] test_orderId_includesChainAndContract() (gas: 2664244)
+[PASS] test_orderId_includesChainAndContract() (gas: 2664436)
 [PASS] test_pay_pullsOneImd_fundsSwarm_escrowsHalf() (gas: 633643)
 [PASS] test_reentrancy_refundDuringPay_blocked() (gas: 606681)
 [PASS] test_reentrancy_viaTokenHook_blocked() (gas: 1112566)
@@ -137,23 +149,42 @@ Ran 70 tests for test/ImdPicksEscrow.t.sol:ImdPicksEscrowTest
 [PASS] test_settle_unknownOrder_reverts() (gas: 37326)
 [PASS] test_staleCallback_afterFailure_ignored() (gas: 714841)
 [PASS] test_unknownRequestCallback_ignored() (gas: 64056)
-Suite result: ok. 70 passed; 0 failed; 0 skipped; finished in 3.67s (3.70s CPU time)
+Suite result: ok. 70 passed; 0 failed; 0 skipped; finished in 2.81s (2.83s CPU time)
+
 Ran 1 test for test/ImdPicksEscrow.invariant.t.sol:ImdPicksEscrowInvariantTest
 [PASS]
+ImdPicksEscrowInvariantTest invariants:
 [PASS] invariant_balanceEqualsEscrow
 [PASS] invariant_conservation
 [PASS] invariant_noStandingApproval
 [PASS] invariant_reserve
 [PASS] invariant_split
+ ImdPicksEscrowInvariantTest invariants (runs: 128, calls: 7680, reverts: 0)
+
+╭----------+-------------+-------+---------+----------╮
+| Contract | Selector    | Calls | Reverts | Discards |
++=====================================================+
 | Handler  | attack      | 740   | 0       | 15       |
+|----------+-------------+-------+---------+----------|
 | Handler  | deliver     | 783   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | fail        | 751   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | fundReserve | 795   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | pay         | 787   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | refund      | 783   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | reject      | 776   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | settle      | 795   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | topUp       | 746   | 0       | 0        |
+|----------+-------------+-------+---------+----------|
 | Handler  | wait        | 739   | 0       | 0        |
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 5.52s (5.51s CPU time)
-Ran 6 test suites in 5.52s (10.92s CPU time): 112 tests passed, 0 failed, 15 skipped (127 total tests)
+╰----------+-------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 5.05s (5.05s CPU time)
+
+Ran 6 test suites in 5.06s (11.10s CPU time): 119 tests passed, 0 failed, 15 skipped (134 total tests)

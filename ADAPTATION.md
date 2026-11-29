@@ -169,8 +169,18 @@ IMD token, the Intake, both developer wallets, the pinned Swarm treasury, the bu
 `0x000000000000000000000000000000000000dEaD`: the project's existing permanent-burn address, because the IMD token
 has no `burn` and reverts on a transfer to the zero address), `pay`'s signature, `settle`, `refund`,
 `verifyDelivery`, `rejectDelivery`, the 6-hour verify window, the 3-day maximum window, the reserve's 0.5 IMD
-top-up and 1-day grace, every event and every error. The verifier's authority is still exactly `verifyDelivery`
+top-up and 1-day grace (its starting point changed in the revision below), every event and every error. The verifier's authority is still exactly `verifyDelivery`
 and `rejectDelivery`.
+
+## Revision (reopened findings)
+
+| Finding | File(s) | Change |
+|---|---|---|
+| `13f34e47` (medium, reproduced) | `src/ImdPicksRefundReserve.sol` | `eligibility` waits `TOPUP_GRACE` after the later of `finalizedAt` and `submittedAt + MAX_DELIVERY_WINDOW` (new constant `ESCROW_MAX_DELIVERY_WINDOW = 3 days`, checked against the escrow). A payer-chosen 15-minute deadline no longer lets the top-up run one day later, before a report the escrow would still accept. Header reworded: a report or refusal more than 4 days after payment can still follow a top-up (Intake requests never expire); closing that fully would remove top-ups for silently dropped jobs, a requester decision. Tests: `test_13f3_*`, `testFuzz_13f3_noTopUpBeforeOuterBound`; two existing tests now warp to `submittedAt + 4 days` instead of `refund + 1 day`. |
+| `08afe707` (medium, reproduced) | `web/src/engine/deadline.ts`, `web/tests/engine.test.mjs` | `deliverByFor` caps the deadline at `now + 3 days − 600 s` (`MAX_WINDOW_SLACK_S`), so a browser clock ahead of the latest block no longer produces a deadline `pay` rejects with `BadDeadline`. The pinned test value is updated and a skewed-clock case added. Contracts unchanged. The prebuilt `dist/` is not rebuilt here. |
+| `55cc31e8` (low, reproduced) | `src/ImdPicksRefundReserve.sol`, `test/utils/Fixture.sol`, `test/ImdPicksEscrow.fork.t.sol` | `checkEscrow` also requires `WALLET_1`, `WALLET_2`, `BURN`, `INTAKE`, `SWARM_TREASURY`, `VERIFIER` (new constant: the brief's verifier), `MAX_DELIVERY_WINDOW` and `splitOf` of all three tiers to match the brief. The NatSpec now says the guarantee rests on the deployment binding. The test fixture and fork suite deploy the escrow with the brief's verifier (pranked) so the reserve accepts them. Tests: `test_55cc_*` with a look-alike escrow. `contracts/abi/ImdPicksRefundReserve.json` regenerated. |
+| `1691d704` (low, reproduced) | reserve header, `docs/ACTIVATION.md` | Documentation only, as the reviewer proposed: the no-callback failure exception is stated, and failure args plus an indexer alert are an operational requirement. Behaviour unchanged (`test_f44a_failureWithoutCallback_stillRefused`). |
+| `7c38c4c7` (low, reproduced) | `docs/ACTIVATION.md` | Documentation only: "Refund reserve operations" tells the funder to fund in small tranches and run it down before a migration. No sweep was added, because the brief forbids withdrawals. |
 
 ## Checked on Ethereum Mainnet (read-only, block 26,517,657)
 
@@ -187,7 +197,8 @@ Source: an Ethereum Mainnet RPC (the project names `https://ethereum-rpc.publicn
 
 - `forge build`: succeeds with the root configuration.
 - `forge test` with `FOUNDRY_FUZZ_SEED=0xe3e7e8810e6595a060d5192c61089d8da67c7e0707a2b6bc94560ad515764d4a`:
-  112 passed, 0 failed, 15 skipped (the fork suite, no network). `docs/validation/contracts-test-results-launch.txt`.
-- Fork suite against Mainnet state at block 26,517,657: 15 passed. `docs/validation/contracts-fork-results-launch.txt`.
-- Not run: Slither and Mythril (not provided on this machine), and the `web/` test suites (they need
+  119 passed, 0 failed, 15 skipped (the fork suite, no network). `docs/validation/contracts-test-results-launch.txt`.
+- Fork suite against Mainnet state: 15 passed (block 26,517,657; re-run in the revision at the latest block, about 26517855, with the brief's verifier). `docs/validation/contracts-fork-results-launch.txt`.
+- Revision: `node --test --test-name-pattern=deliverBy web/tests/engine.test.mjs` passes (1/1).
+- Not run: Slither and Mythril (not provided on this machine), and the full `web/` test suites (they need
   `npm install`; the two `web/` files touched are a generated ABI and one appended label).

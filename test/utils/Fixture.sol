@@ -14,7 +14,7 @@ abstract contract Fixture is Base {
     address internal constant WRITER = address(0x3217E2);
     address internal constant ALICE = address(0xA11CE);
     address internal constant BOB = address(0xB0B);
-    address internal constant VERIFIER = address(0x7E21F1E2);
+    address internal constant VERIFIER = 0x3322E6DD06Ade8377F1f1BCb766f6133d7b64D69; // the brief's verifier
     address internal constant BURN = 0x000000000000000000000000000000000000dEaD;
     address internal constant W1 = 0x83027AD9d0D5374335086c539dADD1db983441B0;
     address internal constant W2 = 0xA02c46e76283677Ca4cB7cf152474477C0f40A88;
@@ -53,12 +53,24 @@ abstract contract Fixture is Base {
 
     function _deliverUnverified(bytes32 requestId) internal {
         vm.prank(WRITER);
-        intake.complete(requestId, 0, keccak256("report"), "ipfs://bafyreport", abi.encode(requestId, keccak256("report"), "ipfs://bafyreport"));
+        intake.complete(
+            requestId,
+            0,
+            keccak256("report"),
+            "ipfs://bafyreport",
+            abi.encode(requestId, keccak256("report"), "ipfs://bafyreport")
+        );
     }
 
     function _fail(bytes32 requestId, uint8 status) internal {
         vm.prank(WRITER);
-        intake.complete(requestId, status, bytes32(0), "", abi.encode(requestId, uint256(status), bytes32("no-result"), uint16(0), uint16(0), bytes("")));
+        intake.complete(
+            requestId,
+            status,
+            bytes32(0),
+            "",
+            abi.encode(requestId, uint256(status), bytes32("no-result"), uint16(0), uint16(0), bytes(""))
+        );
     }
 
     /// @dev V9 tier price computed independently of the contract (so expectRevert never meets a priceFor call).

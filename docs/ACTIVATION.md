@@ -35,7 +35,7 @@ described the V7/V8 constants: a 1 IMD flat price, `RESULT_TIMEOUT`, no `VERIFIE
 | `SWARM_SHARE` | 0.5 IMD for every tier |
 | Split on a verified, on-time delivery | 1 IMD: 0.5 Swarm / 0.25 burn / 0.125 / 0.125. 1.5 IMD: 0.5 / 0.5 / 0.25 / 0.25. 2 IMD: 0.5 / 0.75 / 0.375 / 0.375 |
 | Refund (failure, late, unverifiable, no report) | price − 0.5 IMD from the escrow (0.5 / 1 / 1.5). Plus 0.5 IMD from the reserve when it is deployed, funded and the order is eligible. |
-| Windows | `MIN_DELIVERY_WINDOW` 10 min, `MAX_DELIVERY_WINDOW` 3 days, `VERIFY_WINDOW` 6 h, reserve `TOPUP_GRACE` 1 day |
+| Windows | `MIN_DELIVERY_WINDOW` 10 min, `MAX_DELIVERY_WINDOW` 3 days, `VERIFY_WINDOW` 6 h, reserve `TOPUP_GRACE` 1 day, counted from the later of the refund and `submittedAt` + 3 days |
 
 ## 2. Values only the requester can provide
 
@@ -150,7 +150,8 @@ fi
       same snapshot block and the three settle legs attributed to their requests.
 
     Run one refund path as well: either a short `deliverBy` that lapses, or a rejected delivery. Confirm the payer
-    receives price − 0.5 and, with a funded reserve, 0.5 more after the grace.
+    receives price − 0.5 and, with a funded reserve, 0.5 more after the grace (a no-report refund: 4 days after
+    payment at the earliest).
 11. **Research-quality sign-off (release blocker, open).** 0.5 IMD opens the Intake job and funded a historical
     14-bout report, but complete V10 delivery at V9 depth and quality is unverified (`docs/V10_REPORT.md` §1). Before
     opening payment, the requester or the Swarm operator must supply an attributable 0.5 IMD run of a
@@ -168,6 +169,23 @@ redirecting the Swarm share, and the site refuses the escrow at load (`verifyEsc
 are unaffected: settle and refund never touch the treasury. To resume, confirm the new treasury with IdentityMD,
 change the constant in a new escrow source, re-run steps 1–10 and deploy a new escrow; the old one keeps serving its
 open orders until they are final.
+
+### Refund reserve operations
+
+- **Fund in small tranches.** The reserve has no withdraw and can only pay orders of the one escrow fixed at its
+  deployment. If that escrow stops taking orders (a treasury migration above, or the Intake priced at 0 or above
+  0.5 IMD), every IMD the reserve holds beyond 0.5 per still-eligible old order can never leave. Fund it in tranches
+  of about 0.5 IMD × the failures expected per period, and before a planned migration stop funding and let it run
+  down. A replacement escrow needs its own, new reserve; the old reserve cannot serve it.
+- **Failure args are required.** A no-report refund is topped up only if the Intake still records the request as not
+  completed. A Swarm failure completed WITHOUT a callback (status != 0 with empty args, or a callback that reverted
+  or ran out of gas) leaves the order with no recorded outcome, and the reserve then refuses it for good
+  (`IntakeCompleted`), costing the customer the 0.5 IMD Swarm share. The Intake writer must therefore always send
+  failure args `abi.encode(requestId, status, ...)`; alert on every `Completed(status != 0)` for an escrow request
+  that the escrow did not record as `OrderFailed`.
+- **Slow reports.** A no-report top-up waits until 1 day after the later of the refund and payment + 3 days. Intake
+  requests never expire, so a report or refusal later than that can still land on an already topped-up order; the
+  reserve cannot take the top-up back (bounded at 0.5 IMD per order).
 
 ### Rollback
 
